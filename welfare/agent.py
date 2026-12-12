@@ -94,13 +94,15 @@ def _tools(already_asked: bool) -> list[dict]:
     ]
 
 
-def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip()
+def _squash(text: str) -> str:
+    """따옴표·불릿·공백 같은 서식 차이를 무시하고 글자·숫자만 남긴다."""
+    return re.sub(r"[^0-9A-Za-z가-힣]", "", text or "")
 
 
 def _evidence_ok(evidence: str, source: str) -> bool:
-    fragments = [f.strip() for f in re.split(r"…|\.\.\.", _norm(evidence)) if f.strip()]
-    src = _norm(source)
+    fragments = [_squash(f) for f in re.split(r"…|\.\.\.", evidence or "")]
+    fragments = [f for f in fragments if f]
+    src = _squash(source)
     return bool(fragments) and all(f in src for f in fragments)
 
 

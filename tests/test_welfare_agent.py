@@ -197,3 +197,10 @@ def test_api_exception_becomes_generic_error():
 
     ev = go(Boom())
     assert last(ev) == {"type": "error", "message": "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."}
+
+
+def test_evidence_match_ignores_punctuation_and_markup():
+    src = {"target": "1) 지원대상\r    - `한부모가족지원법`상 한부모가족\r2) 선정기준", "criteria": "", "benefit": "", "apply_method": ""}
+    assert agent._evidence_ok("'한부모가족지원법'상 한부모가족", agent._evidence_source(src))
+    assert not agent._evidence_ok("누구나 받을 수 있음", agent._evidence_source(src))
+    assert not agent._evidence_ok("!!!", agent._evidence_source(src))
