@@ -94,7 +94,7 @@
       const body = el("div");
       for (const c of cards) body.append(card(c));
       if (v === "unlikely") {
-        const d = el("details", {}, el("summary", {}, `${LABEL[v]} (${cards.length}) 펼치기`), body);
+        const d = el("details", { class: "fold" }, el("summary", {}, `${LABEL[v]} (${cards.length}) 펼치기`), body);
         root.append(d);
       } else {
         root.append(el("h2", {}, LABEL[v], el("span", { class: `badge b-${v}` }, String(cards.length))), body);
@@ -102,16 +102,30 @@
     }
   }
 
+  function section(label, body) { return el("div", { class: "sec" }, el("div", { class: "sec-label" }, label), body); }
+
   function card(c) {
-    const n = el("div", { class: "card" });
-    n.append(el("div", { class: "t" }, c.name, el("span", { class: `badge b-${c.verdict}` }, LABEL[c.verdict]),
-      el("span", { class: "where" }, `${c.ctpv} ${c.sgg || "(서울 전역)"}`.trim())));
+    const n = el("div", { class: `card v-${c.verdict}` });
+    n.append(el("div", { class: "head" },
+      el("div", { class: "t" }, c.name),
+      el("div", { class: "tags" },
+        el("span", { class: `badge b-${c.verdict}` }, LABEL[c.verdict]),
+        el("span", { class: "where" }, `${c.ctpv} ${c.sgg || "(서울 전역)"}`.trim()))));
     if (c.reason) n.append(el("div", { class: "reason" }, c.reason));
-    if (c.evidence) n.append(el("blockquote", {}, c.evidence));
-    if (c.missing && c.missing.length) { const ul = el("ul", { class: "missing" }); for (const m of c.missing) ul.append(el("li", {}, m)); n.append(ul); }
-    if (c.apply_method) n.append(el("div", { class: "kv" }, el("b", {}, "신청방법 "), c.apply_method));
-    if (c.contacts && c.contacts.length) n.append(el("div", { class: "kv" }, el("b", {}, "문의처 "), c.contacts.join(" / ")));
-    for (const u of c.links || []) { const h = safeUrl(u); if (h) n.append(el("div", { class: "kv" }, el("a", { href: h, target: "_blank", rel: "noopener noreferrer" }, "복지로에서 자세히 보기"))); }
+    if (c.evidence) n.append(section("원문 근거", el("blockquote", {}, c.evidence)));
+    if (c.missing && c.missing.length) {
+      const ul = el("ul", { class: "missing" });
+      for (const m of c.missing) ul.append(el("li", {}, m));
+      n.append(section("더 확인할 것", ul));
+    }
+    const info = el("dl", { class: "info" });
+    if (c.apply_method) info.append(el("dt", {}, "신청방법"), el("dd", {}, c.apply_method));
+    if (c.contacts && c.contacts.length) info.append(el("dt", {}, "문의처"), el("dd", {}, c.contacts.join(" / ")));
+    if (info.children.length) n.append(info);
+    for (const u of c.links || []) {
+      const h = safeUrl(u);
+      if (h) n.append(el("a", { class: "btn", href: h, target: "_blank", rel: "noopener noreferrer" }, "복지로에서 자세히 보기 ↗"));
+    }
     if (c.target || c.criteria) n.append(el("details", {}, el("summary", {}, "지원대상·선정기준 원문"),
       el("blockquote", {}, [c.target, c.criteria].filter(Boolean).join("\n\n"))));
     return n;
