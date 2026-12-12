@@ -52,3 +52,30 @@ Vercel이 루트의 `server.py`를 FastAPI 함수로 인식하고, `requirements
 .venv\Scripts\python -m uvicorn server:app --port 8000     # http://127.0.0.1:8000
 .venv\Scripts\streamlit run app.py                         # (선택) Streamlit UI
 ```
+
+---
+
+## 복지·지원금 찾기 (Welfare Finder)
+
+지역을 고르고 상황을 적으면, 서울시 복지서비스(한국사회보장정보원 지자체복지서비스 API 395건)에서 Claude 에이전트가
+**해당 가능 / 확인 필요 / 해당 안 됨**으로 판정하고 원문 근거와 신청 방법을 보여줍니다. 설계: `docs/superpowers/specs/2026-12-12-welfare-finder-design.md`,
+흐름: `docs/welfare-agent-workflow.md`.
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python -m welfare.ingest --ctpv 서울특별시     # 수집(재개 가능, 하루 호출 상한 900). 결과: welfare.db (커밋됨)
+uvicorn server:app --port 8000                  # http://localhost:8000/welfare.html
+python -m pytest -q                             # 단위 테스트 (네트워크 없음)
+python -m welfare.eval.run_eval                 # 골든 시나리오 14개 (실제 Claude 호출)
+```
+
+- 수집에는 `.env`의 `DATA_GO_KR_KEY`, 서비스에는 `ANTHROPIC_API_KEY`가 필요합니다. 원본 XML 캐시(`data/raw/`)는 커밋하지 않습니다.
+- 안티목표: 자격이 불확실한데 단정하지 않기. 소득·재산 기준은 계산하지 않고 항상 "확인 필요". 서버가 지어낸 서비스 ID를 제거하고, 근거 인용이 원문에 없으면 `likely`를 `check`로 강등합니다.
+- 개인정보: 입력한 상황은 저장하거나 로그에 남기지 않습니다(답변 생성을 위해 Anthropic API로 전송됩니다).
+
+### AWS Lightsail 배포 (2026-12-12)
+
+- 서울 리전 Lightsail Ubuntu 24.04, 2GB($12/월), `http://43.203.252.0/welfare.html`. 임베딩 모델은 설치 때 미리 받아 첫 요청 지연이 없다(요청당 약 16초).
+- 만드는 법: `deploy/lightsail-launch.sh.template`의 `<...>`를 채워 인스턴스 생성 시 "Launch script"에 넣는다. 서비스는 systemd(`welfare`)로 80포트에서 실행되고, 요청 로그는 남기지 않는다(`--no-access-log`).
+- 알려진 한계: HTTPS가 없다(도메인·인증서 필요). 요청 제한은 인스턴스 메모리 기준이고, 비용 상한은 Anthropic 콘솔의 월 사용 한도로 건다.
+- 코드 갱신: 인스턴스에서 `cd /home/app/rag-poc && sudo -u app git pull` 후 `sudo systemctl restart welfare` (저장소가 비공개라 읽기 키를 다시 등록해야 한다).

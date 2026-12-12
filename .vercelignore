@@ -1,0 +1,11 @@
+.venv/
+.model_cache/
+.superpowers/
+data/
+tests/
+docs/
+welfare/eval/
+*.mjs
+__pycache__/
+.env
+requirements-dev.txt
