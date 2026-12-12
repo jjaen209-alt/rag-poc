@@ -6,7 +6,7 @@
 ```
 ingest.py : API 수집 → 청킹 → fastembed 임베딩 → SQLite(rag.db)
 agent.py  : Claude 에이전트 (search_docs 도구 호출 + submit_answer 구조화 출력)
-server.py : FastAPI (API + web/ 정적 UI 서빙) → Vercel 배포
+server.py : FastAPI (API + web/ 정적 UI 서빙) → AWS Lightsail 배포(https://welfare.devory.store), 초기 PoC는 Vercel 배포 방식
 web/      : 정적 채팅 UI
 app.py    : (로컬용) Streamlit 채팅 UI
 ```
@@ -36,7 +36,7 @@ DATA_GO_KR_KEY=...      # 공공데이터포털 '통일부 보도자료 조회 �
 
 `rag.db`(약 0.5MB)는 Streamlit Cloud 배포를 위해 저장소에 포함합니다. 데이터를 갱신하려면 `ingest.py`를 다시 실행하세요.
 
-## 배포 (Vercel 단일 프로젝트)
+## 배포 (Vercel 단일 프로젝트 — 초기 PoC 방식, 현재 운영은 아래 "AWS Lightsail 배포")
 
 `server.py`(FastAPI)가 API(`/api/*`)와 채팅 UI(`web/`)를 같은 도메인에서 서빙합니다.
 Vercel이 루트의 `server.py`를 FastAPI 함수로 인식하고, `requirements.txt`(가벼운 서버용)를 설치합니다.
@@ -75,7 +75,9 @@ python -m welfare.eval.run_eval                 # 골든 시나리오 14개 (실
 
 ### AWS Lightsail 배포 (2026-12-12)
 
-- 서울 리전 Lightsail Ubuntu 24.04, 2GB($12/월), `http://43.203.252.0/welfare.html`. 임베딩 모델은 설치 때 미리 받아 첫 요청 지연이 없다(요청당 약 16초).
-- 만드는 법: `deploy/lightsail-launch.sh.template`의 `<...>`를 채워 인스턴스 생성 시 "Launch script"에 넣는다. 서비스는 systemd(`welfare`)로 80포트에서 실행되고, 요청 로그는 남기지 않는다(`--no-access-log`).
-- 알려진 한계: HTTPS가 없다(도메인·인증서 필요). 요청 제한은 인스턴스 메모리 기준이고, 비용 상한은 Anthropic 콘솔의 월 사용 한도로 건다.
-- 코드 갱신: 인스턴스에서 `cd /home/app/rag-poc && sudo -u app git pull` 후 `sudo systemctl restart welfare` (저장소가 비공개라 읽기 키를 다시 등록해야 한다).
+- 주소: **https://welfare.devory.store/welfare.html** (HTTP는 HTTPS로 자동 이동). 서울 리전 Lightsail Ubuntu 24.04, 2GB($12/월), 고정 IP 연결. 임베딩 모델은 설치 때 미리 받아 첫 요청 지연이 없다(요청당 약 16초).
+- 구성: 인터넷 → Caddy(80/443, Let's Encrypt 인증서 자동 발급·갱신) → uvicorn(`127.0.0.1:8000`, systemd 서비스 `welfare`, 요청 로그 없음 `--no-access-log`). 서버는 `main` 브랜치를 쓴다.
+- DNS: 가비아에서 `welfare` A 레코드를 Lightsail 고정 IP로 연결한다. 방화벽은 80·443 전체 허용, SSH(22)는 Lightsail 브라우저 SSH만 허용한다.
+- 만드는 법: `deploy/lightsail-launch.sh.template`의 `<...>`(키, 도메인)를 채워 인스턴스 생성 시 "Launch script"에 넣는다. 고정 IP를 붙이고 DNS를 연결해 두어야 Caddy가 인증서를 받는다.
+- 알려진 한계: 요청 제한은 인스턴스 메모리 기준이고, 비용 상한은 Anthropic 콘솔의 월 사용 한도(US$10, 알림 US$5·US$8)로 건다.
+- 코드 갱신: 저장소가 비공개라 읽기 전용 임시 deploy key를 만들어 GitHub에 등록한 뒤, `sudo -u app env GIT_SSH_COMMAND='ssh -i <키> -o IdentitiesOnly=yes' git -C /home/app/rag-poc pull` → `sudo systemctl restart welfare`, 끝나면 키를 GitHub와 서버에서 삭제한다. 서버 저장소는 `main`만 받는 얕은 클론이다.
