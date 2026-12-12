@@ -5,6 +5,7 @@ import anthropic
 import streamlit as st
 from fastembed import TextEmbedding
 
+import agent
 import config
 import db
 import rag
@@ -31,15 +32,15 @@ def get_retriever() -> rag.Retriever:
 
 
 def render_sources(hits: list[dict]) -> None:
-    for n, h in enumerate(hits, 1):
+    for i, h in enumerate(hits, 1):
         with st.container(border=True):
-            st.markdown(f"**[{n}] {h['title']}**")
+            st.markdown(f"**[{h.get('n', i)}] {h['title']}**")
             st.caption(f"작성일 {h['wrt_ymd']} · 유사도 {h['score']:.3f}")
             st.write(h["content"])
 
 
 st.title("통일부 보도자료 질의응답")
-st.caption("공공데이터포털 통일부 보도자료를 청크로 검색하고, 검색된 청크만 근거로 Claude가 답합니다.")
+st.caption("Claude 에이전트가 검색 도구를 직접 호출해 통일부 보도자료를 찾고, 그 내용만 근거로 답합니다.")
 
 # 사전 점검: 키와 인덱스가 준비됐는지 먼저 확인한다
 if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -66,11 +67,21 @@ with st.sidebar:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+def step_line(ev: dict) -> str:
+    period = f" · {ev['date_from'] or ''}~{ev['date_to'] or ''}" if ev["date_from"] or ev["date_to"] else ""
+    found = f"{len(ev['results'])}개 청크" if ev["results"] else "결과 없음"
+    return f"검색 \"{ev['query']}\"{period} → {found}"
+
+
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
+        if msg.get("steps"):
+            with st.status(f"검색 {len(msg['steps'])}회", state="complete", expanded=False):
+                for line in msg["steps"]:
+                    st.write(line)
         st.markdown(msg["content"])
         if msg.get("sources"):
-            with st.expander(f"근거 청크 {len(msg['sources'])}개"):
+            with st.expander(f"답변에 쓴 근거 {len(msg['sources'])}개"):
                 render_sources(msg["sources"])
 
 if prompt := st.chat_input("보도자료에 대해 질문하세요", submit_mode="disable"):
@@ -79,17 +90,25 @@ if prompt := st.chat_input("보도자료에 대해 질문하세요", submit_mode
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.status("관련 청크 검색 중", type="step") as status:
-            hits = retriever.search(prompt, top_k)
-            status.update(label=f"관련 청크 {len(hits)}개 검색 완료", state="complete")
+        steps: list[str] = []
+        final: dict | None = None
         try:
-            answer = st.write_stream(rag.stream_answer(get_client(), prompt, hits))
+            with st.status("에이전트가 검색 도구를 사용하는 중", state="running") as status:
+                for ev in agent.run(get_client(), retriever, prompt, top_k):
+                    if ev["type"] == "step":
+                        steps.append(step_line(ev))
+                        st.write(steps[-1])
+                    elif ev["type"] == "final":
+                        final = ev
+                status.update(label=f"검색 {len(steps)}회", state="complete", expanded=False)
         except anthropic.APIError as e:
-            answer = f"답변 생성 중 오류가 발생했습니다: {e}"
-            st.error(answer)
-        with st.expander(f"근거 청크 {len(hits)}개"):
-            render_sources(hits)
-
-    st.session_state.messages.append(
-        {"id": uuid.uuid4().hex, "role": "assistant", "content": answer, "sources": hits}
-    )
+            st.error(f"답변 생성 중 오류가 발생했습니다: {type(e).__name__}")
+        if final:
+            answer, sources = final["answer"], final["citations"]
+            st.markdown(answer)
+            if sources:
+                with st.expander(f"답변에 쓴 근거 {len(sources)}개"):
+                    render_sources(sources)
+            st.session_state.messages.append(
+                {"id": uuid.uuid4().hex, "role": "assistant", "content": answer, "sources": sources, "steps": steps}
+            )
