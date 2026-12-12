@@ -47,8 +47,8 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    U["브라우저<br/>web/index.html (Vercel)"] -- "POST /api/ask<br/>NDJSON 스트림" --> API
-    subgraph API["FastAPI (Render) server.py"]
+    U["브라우저<br/>web/index.html"] -- "POST /api/ask<br/>NDJSON 스트림 (같은 도메인)" --> API
+    subgraph API["FastAPI server.py (Vercel 함수)"]
         direction TB
         RL["요청 제한<br/>IP별·일일·질문 길이"] --> AG["agent.run()"]
         AG <--> TL["search_docs"]

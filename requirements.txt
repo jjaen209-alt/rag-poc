@@ -1,7 +1,5 @@
-streamlit
+fastapi
 fastembed
 anthropic
 python-dotenv
 numpy
-requests
-pypdf

@@ -112,16 +112,18 @@ document.getElementById("chips").append(
   })
 );
 
+// 페이지를 열면서 서버(임베딩 모델)를 미리 깨운다. 서버리스는 첫 요청이 느릴 수 있다.
+const statsBox = document.getElementById("stats");
+const loadingChip = document.createElement("span");
+loadingChip.textContent = "서버 준비 중... (처음엔 최대 1분쯤 걸릴 수 있어요)";
+statsBox.append(loadingChip);
 fetch(API + "/api/info").then((r) => r.json()).then((i) => {
-  const s = document.getElementById("stats");
+  loadingChip.remove();
   for (const t of [`문서 ${i.docs}건`, `청크 ${i.chunks}개`, i.embed_model, i.llm]) {
-    const e = document.createElement("span"); e.textContent = t; s.append(e);
+    const e = document.createElement("span"); e.textContent = t; statsBox.append(e);
   }
 }).catch(() => {
-  const s = document.getElementById("stats");
-  const e = document.createElement("span");
-  e.textContent = "서버에 연결 중... (무료 서버는 첫 응답에 1분쯤 걸릴 수 있어요)";
-  s.append(e);
+  loadingChip.textContent = "서버에 연결하지 못했습니다. 새로고침해 보세요.";
 });
 
 function el(tag, cls, text) {

@@ -1,18 +1,18 @@
-"""FastAPI 백엔드 (Render 배포용). Streamlit 앱과 같은 rag.py / rag.db를 재사용한다.
+"""FastAPI 앱 (Vercel 서버리스 / 로컬 공용). API(/api/*)와 정적 채팅 UI(web/)를 같은 도메인에서 서빙한다.
 
-    uvicorn server:app --host 0.0.0.0 --port 8000
+    uvicorn server:app --port 8000      # 로컬: http://127.0.0.1:8000
 """
 
 import json
 import os
+import threading
 import time
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager
 
 import anthropic
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastembed import TextEmbedding
 from pydantic import BaseModel, Field
 
@@ -21,41 +21,35 @@ import config
 import db
 import rag
 
-# 공개 엔드포인트가 Claude 비용을 쓰므로 남용을 막는다.
+# 공개 엔드포인트가 Claude 비용을 쓰므로 남용을 막는다. (서버리스 인스턴스별 메모리 기준의 best-effort)
 PER_IP_LIMIT = int(os.environ.get("PER_IP_LIMIT", "15"))  # 윈도우당 IP별 요청 수
 WINDOW_SEC = int(os.environ.get("WINDOW_SEC", "600"))  # 10분
-DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "500"))  # 하루 전체 요청 수
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "300"))  # 인스턴스당 하루 요청 수
 MAX_QUESTION_CHARS = 300
 
-# 기본은 vercel.app 과 localhost 만 허용. 배포 후 ALLOWED_ORIGINS 로 정확한 도메인을 지정해 좁힌다.
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
-ALLOWED_ORIGIN_REGEX = None if ALLOWED_ORIGINS else r"https://[a-z0-9-]+\.vercel\.app|http://(localhost|127\.0\.0\.1):\d+"
-
 state: dict = {}
+state_lock = threading.Lock()
 hits_by_ip: dict[str, deque] = defaultdict(deque)
 daily = {"day": "", "count": 0}
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    conn = db.connect()
-    meta, matrix = db.load_index(conn)
-    conn.close()
-    embedder = TextEmbedding(model_name=config.EMBED_MODEL, cache_dir=str(config.MODEL_CACHE))
-    state["retriever"] = rag.Retriever(meta, matrix, embedder)
-    state["client"] = anthropic.Anthropic()
-    state["docs"] = len({m["url"] for m in meta})
-    yield
+def get_state() -> dict:
+    """서버리스에서는 lifespan 대신 첫 요청에서 지연 초기화한다 (임베딩 모델 로드 포함)."""
+    if "retriever" not in state:
+        with state_lock:
+            if "retriever" not in state:
+                conn = db.connect()
+                meta, matrix = db.load_index(conn)
+                conn.close()
+                config.MODEL_CACHE.mkdir(parents=True, exist_ok=True)
+                embedder = TextEmbedding(model_name=config.EMBED_MODEL, cache_dir=str(config.MODEL_CACHE))
+                state["docs"] = len({m["url"] for m in meta})
+                state["client"] = anthropic.Anthropic()
+                state["retriever"] = rag.Retriever(meta, matrix, embedder)
+    return state
 
 
-app = FastAPI(title="RAG PoC API", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
-    allow_methods=["GET", "POST"],
-    allow_headers=["content-type"],
-)
+app = FastAPI(title="RAG PoC")
 
 
 class AskRequest(BaseModel):
@@ -91,10 +85,10 @@ def health():
 
 @app.get("/api/info")
 def info():
-    r: rag.Retriever = state["retriever"]
+    s = get_state()
     return {
-        "docs": state["docs"],
-        "chunks": len(r.meta),
+        "docs": s["docs"],
+        "chunks": len(s["retriever"].meta),
         "embed_model": config.EMBED_MODEL.split("/")[-1],
         "llm": config.CLAUDE_MODEL,
     }
@@ -110,13 +104,17 @@ def ask(body: AskRequest, request: Request):
     question = body.question.strip()
     if not question:
         raise HTTPException(400, "질문을 입력하세요.")
-    retriever: rag.Retriever = state["retriever"]
+    s = get_state()
 
     def stream():  # NDJSON: step* -> final  (오류 시 error)
         try:
-            for ev in agent.run(state["client"], retriever, question, body.top_k):
+            for ev in agent.run(s["client"], s["retriever"], question, body.top_k):
                 yield event(ev)
         except anthropic.APIError as e:
             yield event({"type": "error", "message": f"답변 생성 중 오류가 발생했습니다: {type(e).__name__}"})
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+# 정적 채팅 UI. API 라우트보다 뒤에 마운트해야 /api/* 가 가려지지 않는다.
+app.mount("/", StaticFiles(directory=str(config.BASE_DIR / "web"), html=True), name="web")
