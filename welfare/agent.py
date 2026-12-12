@@ -140,7 +140,7 @@ def _finalize(payload: dict, seen: dict[str, str], services: dict[str, dict], al
         evidence = str(r.get("evidence", "")).strip()
         if evidence and not _evidence_ok(evidence, _evidence_source(services[sid])):
             evidence = ""
-            missing.append("근거 원문 확인 불가")
+            missing.append("인용한 근거가 원문과 달라 생략했습니다. 아래 원문에서 직접 확인하세요")
             if verdict == "likely":
                 verdict = "check"
         if verdict == "likely" and missing:
