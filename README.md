@@ -29,4 +29,14 @@ DATA_GO_KR_KEY=...      # 공공데이터포털 '통일부 보도자료 조회 �
 .venv\Scripts\streamlit run app.py
 ```
 
-`rag.db`는 용량/재현성 때문에 저장소에 포함하지 않습니다. `ingest.py`로 다시 만드세요.
+`rag.db`(약 0.5MB)는 Streamlit Cloud 배포를 위해 저장소에 포함합니다. 데이터를 갱신하려면 `ingest.py`를 다시 실행하세요.
+
+## Streamlit Community Cloud 배포
+
+Secrets(앱 설정 > Secrets)에 아래를 등록합니다. 최상위 키는 환경변수로도 노출되어 `config.py`가 그대로 읽습니다.
+
+```toml
+ANTHROPIC_API_KEY = "..."
+```
+
+배포 환경에서는 `rag.db`를 그대로 사용하므로 `DATA_GO_KR_KEY`는 필요 없습니다(재수집할 때만 필요).
