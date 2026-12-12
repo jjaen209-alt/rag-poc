@@ -36,7 +36,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
-def upsert_service(conn: sqlite3.Connection, svc: dict) -> None:
+def upsert_service(conn: sqlite3.Connection, svc: dict, commit: bool = True) -> None:
     conn.execute("DELETE FROM chunks WHERE serv_id = ?", (svc["serv_id"],))
     values = [svc.get(k) or "" for k in _TEXT]
     conn.execute(
@@ -45,15 +45,18 @@ def upsert_service(conn: sqlite3.Connection, svc: dict) -> None:
         [svc["serv_id"], *values, json.dumps(svc.get("contacts") or [], ensure_ascii=False),
          json.dumps(svc.get("links") or [], ensure_ascii=False), 1 if svc.get("active", True) else 0],
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
-def insert_chunk(conn: sqlite3.Connection, serv_id: str, section: str, content: str, embedding: np.ndarray) -> None:
+def insert_chunk(conn: sqlite3.Connection, serv_id: str, section: str, content: str, embedding: np.ndarray,
+                 commit: bool = True) -> None:
     conn.execute(
         "INSERT INTO chunks (serv_id, section, content, embedding) VALUES (?, ?, ?, ?)",
         (serv_id, section, content, np.asarray(embedding, dtype=np.float32).tobytes()),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def load_index(conn: sqlite3.Connection) -> tuple[list[dict], np.ndarray]:

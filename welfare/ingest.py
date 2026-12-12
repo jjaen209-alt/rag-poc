@@ -18,17 +18,21 @@ from welfare.api import QuotaGuardReached, WelfareClient
 
 
 def _store(conn, svc: dict, embed: Callable[[list[str]], np.ndarray]) -> bool:
-    """이미 같은 수정일로 저장돼 있으면 건너뛴다. 새로 저장했으면 True."""
+    """서비스와 청크를 한 트랜잭션으로 저장한다. 이미 완전히 저장돼 있으면 건너뛴다(저장했으면 True).
+
+    임베딩을 먼저 계산하고 DB를 건드리므로, 도중에 실패·중단돼도 청크 없는 서비스가 남지 않는다.
+    """
     row = conn.execute("SELECT updated_ymd, active, sgg FROM services WHERE serv_id = ?", (svc["serv_id"],)).fetchone()
+    chunks = parse.build_chunks(svc) if svc["active"] else []
     if row and row["updated_ymd"] == svc["updated_ymd"] and bool(row["active"]) == svc["active"] and row["sgg"] == svc["sgg"]:
-        return False
-    db.upsert_service(conn, svc)
-    if svc["active"]:
-        chunks = parse.build_chunks(svc)
-        if chunks:
-            vectors = embed([t for _, t in chunks])
-            for (section, text), vec in zip(chunks, vectors):
-                db.insert_chunk(conn, svc["serv_id"], section, text, vec)
+        has = conn.execute("SELECT COUNT(*) FROM chunks WHERE serv_id = ?", (svc["serv_id"],)).fetchone()[0]
+        if has or not chunks:
+            return False
+    vectors = embed([t for _, t in chunks]) if chunks else []
+    with conn:  # 실패하면 롤백, 성공하면 한 번에 커밋
+        db.upsert_service(conn, svc, commit=False)
+        for (section, text), vec in zip(chunks, vectors):
+            db.insert_chunk(conn, svc["serv_id"], section, text, vec, commit=False)
     return True
 
 
@@ -78,8 +82,11 @@ def ingest(
         svc["sgg"] = parse.normalize_sgg(svc["sgg"] or item["sgg"]) or parse.infer_sgg(svc["ctpv"], svc["dept"])
         svc["links"] = [item["link"]] if item["link"] else []
         svc["active"] = parse.is_active(svc["end_ymd"], today)
-        if _store(conn, svc, embed):
-            stats["stored"] += 1
+        try:
+            if _store(conn, svc, embed):
+                stats["stored"] += 1
+        except Exception:  # 임베딩 등 한 건의 실패가 전체 수집을 멈추지 않게 한다 (다음 실행에서 재시도)
+            stats["failed"].append(sid)
     return stats
 
 

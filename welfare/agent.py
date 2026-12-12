@@ -4,6 +4,7 @@
 """
 
 import re
+import unicodedata
 from collections.abc import Iterator
 
 import config
@@ -11,6 +12,14 @@ import config
 MAX_STEPS = 6
 MAX_JUDGED = 5
 SEARCH_K = 8
+MAX_SEARCHES = 4  # 요청 1회당 비용 상한
+MAX_DETAILS = 8
+MAX_TOKENS = 3000  # 판정 5건의 reason·evidence가 들어가므로 너무 줄이면 제출이 잘린다
+MIN_FRAGMENT = 4  # 근거 인용 조각의 최소 글자(글자·숫자만 센다)
+MIN_EVIDENCE = 8
+MAX_FRAGMENTS = 3
+INCOME_RE = re.compile(r"소득|재산|자산|중위")
+NEUTRAL_REASON = "자동 검증으로 확정할 수 없어 '확인 필요'로 표시했습니다. 아래 원문과 부족한 정보를 직접 확인하세요."
 GENERIC_ERROR = "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."
 NO_RESULT = "해당 지역에서 조건에 맞는 서비스를 찾지 못했습니다."
 VERDICT_ORDER = {"likely": 0, "check": 1, "unlikely": 2}
@@ -30,7 +39,7 @@ SYSTEM = """당신은 지자체 복지서비스 안내 에이전트입니다. �
 - unlikely: 사용자가 말한 사실이 조건과 명확히 충돌(나이, 지역, 가구 유형 등).
 - 소득·재산 기준은 절대 추정하거나 계산해서 단정하지 않습니다. 사용자가 수치를 말해도 check 로 두고 기준 원문을 보여줍니다.
 - 모든 항목의 evidence 에는 지원대상·선정기준 원문에서 그대로 발췌한 문장을 넣습니다(생략은 … 로 표시). 원문에 없는 내용, 도구 결과에 없는 서비스는 쓰지 않습니다.
-- reason 은 한국어 한두 문장입니다.
+- reason 은 한국어 한두 문장, summary 는 두 문장 이하로 짧게 씁니다. submit_result 에서는 results 를 먼저 채우세요.
 
 되묻기
 - 판정에 결정적인 정보가 없고 질문 한 번으로 풀릴 때만 status="need_info" 와 question 을 제출합니다. 이미 한 번 되물은 대화라면 되묻지 말고 check 로 판정하세요.
@@ -95,15 +104,20 @@ def _tools(already_asked: bool) -> list[dict]:
 
 
 def _squash(text: str) -> str:
-    """따옴표·불릿·공백 같은 서식 차이를 무시하고 글자·숫자만 남긴다."""
-    return re.sub(r"[^0-9A-Za-z가-힣]", "", text or "")
+    """전각 문자 등을 정규화하고, 따옴표·불릿·공백 같은 서식 차이를 무시해 글자·숫자만 남긴다."""
+    return re.sub(r"[^0-9A-Za-z가-힣]", "", unicodedata.normalize("NFKC", text or ""))
 
 
 def _evidence_ok(evidence: str, source: str) -> bool:
-    fragments = [_squash(f) for f in re.split(r"…|\.\.\.", evidence or "")]
-    fragments = [f for f in fragments if f]
+    """인용이 원문에 있는지 본다. 너무 짧거나 조각이 많은 인용("지원대상", "만 … 세")은 근거로 인정하지 않는다."""
+    parts = re.split(r"…|\.\.\.", unicodedata.normalize("NFKC", evidence or ""))
+    fragments = [f for f in (_squash(p) for p in parts) if f]
+    if not fragments or len(fragments) > MAX_FRAGMENTS or sum(map(len, fragments)) < MIN_EVIDENCE:
+        return False
+    if any(len(f) < MIN_FRAGMENT for f in fragments):
+        return False
     src = _squash(source)
-    return bool(fragments) and all(f in src for f in fragments)
+    return all(f in src for f in fragments)
 
 
 def _evidence_source(svc: dict) -> str:
@@ -121,7 +135,8 @@ def _card(r: dict, svc: dict, verdict: str, evidence: str, missing: list[str]) -
     }
 
 
-def _finalize(payload: dict, seen: dict[str, str], services: dict[str, dict], already_asked: bool) -> dict:
+def _finalize(payload: dict, seen: dict[str, str], services: dict[str, dict], already_asked: bool,
+              sgg: str | None = None) -> dict:
     """제출 결과를 검증해 이벤트로 바꾼다. 거부해야 하면 {"type": "reject", "reason": ...}."""
     if payload.get("status") == "need_info":
         question = str(payload.get("question", "")).strip()
@@ -129,28 +144,50 @@ def _finalize(payload: dict, seen: dict[str, str], services: dict[str, dict], al
             return {"type": "reject", "reason": "이미 한 번 되물었습니다. 되묻지 말고 status=done 으로 판정을 제출하세요."}
         return {"type": "need_info", "question": question}
 
-    cards, used = [], set()
+    cards, used, any_downgrade = [], set(), False
     for r in payload.get("results") or []:
         sid = str(r.get("serv_id", ""))
         if sid in used or sid not in seen or sid not in services:
             continue
         used.add(sid)
+        svc = services[sid]
         verdict = r.get("verdict") if r.get("verdict") in VERDICT_ORDER else "check"
         missing = [str(m) for m in (r.get("missing") or [])]
         evidence = str(r.get("evidence", "")).strip()
-        if evidence and not _evidence_ok(evidence, _evidence_source(services[sid])):
+        downgraded = False
+
+        def demote(note: str | None = None):
+            nonlocal verdict, downgraded
+            if note:
+                missing.append(note)
+            if verdict == "likely":
+                verdict, downgraded = "check", True
+
+        if evidence and not _evidence_ok(evidence, _evidence_source(svc)):
             evidence = ""
             missing.append("인용한 근거가 원문과 달라 생략했습니다. 아래 원문에서 직접 확인하세요")
-            if verdict == "likely":
-                verdict = "check"
+            demote()
+        if verdict == "likely" and INCOME_RE.search(svc["target"] + "\n" + svc["criteria"]):
+            demote("소득·재산 기준 충족 여부")
+        if verdict == "likely" and not sgg and svc["sgg"]:
+            demote("거주 구(시군구) 확인")
         if verdict == "likely" and missing:
-            verdict = "check"
+            demote()
         if verdict != "unlikely" and not evidence:
+            demote()
             verdict = "check"
-        cards.append(_card(r, services[sid], verdict, evidence, missing))
+        any_downgrade = any_downgrade or downgraded
+        card = _card(r, svc, verdict, evidence, missing)
+        if downgraded:
+            card["reason"] = NEUTRAL_REASON  # 모델이 단정적으로 쓴 사유는 버린다
+        cards.append(card)
     cards.sort(key=lambda c: VERDICT_ORDER[c["verdict"]])
     cards = cards[:MAX_JUDGED]
     summary = str(payload.get("summary", "")).strip()
+    if any_downgrade and cards:
+        n = {v: sum(c["verdict"] == v for c in cards) for v in VERDICT_ORDER}
+        summary = (f"{len(cards)}개 서비스를 살펴봤습니다. 해당 가능 {n['likely']}건, 확인 필요 {n['check']}건, "
+                   f"해당 안 됨 {n['unlikely']}건입니다. 최종 자격은 담당 기관에서 확인하세요.")
     if not cards and not summary:
         summary = NO_RESULT
     profile = payload.get("profile") if isinstance(payload.get("profile"), dict) else {}
@@ -171,9 +208,10 @@ def run(client, retriever, services: dict[str, dict], region: dict, messages: li
     convo = [{"role": m["role"], "content": m["content"]} for m in messages]
     seen: dict[str, str] = {}  # 검색에 나온 serv_id -> 이름
     rejected = 0
+    n_search = n_detail = 0
 
     for step in range(MAX_STEPS):
-        kwargs = dict(model=config.CLAUDE_MODEL, max_tokens=3000, system=system, tools=tools, messages=convo)
+        kwargs = dict(model=config.CLAUDE_MODEL, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=convo)
         if step == MAX_STEPS - 1:
             kwargs["tool_choice"] = {"type": "tool", "name": "submit_result"}
         try:
@@ -182,6 +220,7 @@ def run(client, retriever, services: dict[str, dict], region: dict, messages: li
             yield {"type": "error", "message": GENERIC_ERROR}
             return
 
+        truncated = getattr(resp, "stop_reason", None) == "max_tokens"
         uses = [b for b in resp.content if b.type == "tool_use"]
         convo.append({"role": "assistant", "content": resp.content})
         if not uses:
@@ -193,7 +232,10 @@ def run(client, retriever, services: dict[str, dict], region: dict, messages: li
         for u in uses:
             args = u.input or {}
             if u.name == "submit_result" and not submitted:
-                event = _finalize(args, seen, services, already_asked)
+                if truncated:  # 길이 제한으로 잘린 제출은 results 가 빠져 있을 수 있어 받아들이지 않는다
+                    event = {"type": "reject", "reason": "응답이 길이 제한으로 잘렸습니다. results 를 먼저 채우고 reason·summary 는 짧게 다시 제출하세요."}
+                else:
+                    event = _finalize(args, seen, services, already_asked, sgg)
                 if event["type"] == "reject":
                     rejected += 1
                     if rejected >= 2:
@@ -204,6 +246,17 @@ def run(client, retriever, services: dict[str, dict], region: dict, messages: li
                     continue
                 yield event
                 return
+            if u.name in ("search_services", "get_service_detail"):
+                if u.name == "search_services":
+                    n_search += 1
+                    over = n_search > MAX_SEARCHES
+                else:
+                    n_detail += 1
+                    over = n_detail > MAX_DETAILS
+                if over:
+                    results.append({"type": "tool_result", "tool_use_id": u.id, "is_error": True,
+                                    "content": "이 요청의 도구 호출 한도를 넘었습니다. 지금까지 본 결과로 submit_result 를 제출하세요."})
+                    continue
             if u.name == "search_services":
                 query = str(args.get("query", "")).strip()[:200]
                 k = max(1, min(int(args.get("k") or SEARCH_K), SEARCH_K))

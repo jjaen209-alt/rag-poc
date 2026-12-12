@@ -108,3 +108,39 @@ def test_empty_sgg_inferred_from_dept(conn, tmp_path):
 
     run(conn, tmp_path, fetch)
     assert db.load_services(conn)["W1"]["sgg"] == "강북구"
+
+
+def test_embed_failure_leaves_no_half_stored_service(conn, tmp_path):
+    def boom(texts):
+        raise RuntimeError("embed down")
+
+    client = WelfareClient(KEY, fetch=make_fetch(2), cap=900)
+    stats = ingest("서울특별시", client, conn, boom, tmp_path / "raw", "20261212")
+    assert sorted(stats["failed"]) == ["WLF00000001", "WLF00000002"] and stats["stored"] == 0
+    assert db.load_services(conn) == {}
+    stats2, _ = run(conn, tmp_path, make_fetch(2))  # 다음 실행에서 정상 저장(캐시 재사용)
+    assert stats2["stored"] == 2 and not stats2["failed"] and len(db.load_index(conn)[0]) >= 2
+
+
+def test_service_without_chunks_is_repaired_on_next_run(conn, tmp_path):
+    run(conn, tmp_path, make_fetch(1))
+    conn.execute("DELETE FROM chunks")  # 중단으로 청크가 사라진 상태를 흉내
+    conn.commit()
+    stats, _ = run(conn, tmp_path, make_fetch(1))
+    assert stats["stored"] == 1 and len(db.load_index(conn)[0]) >= 1
+
+
+def test_retries_count_toward_cap():
+    import urllib.error
+
+    def flaky(url, params):
+        raise urllib.error.URLError("down")
+
+    c = WelfareClient(KEY, fetch=flaky, cap=900)
+    with pytest.raises(RuntimeError) as e:
+        c.detail("X")
+    assert c.calls == 3 and KEY not in str(e.value)
+    c2 = WelfareClient(KEY, fetch=flaky, cap=2)
+    with pytest.raises(QuotaGuardReached):
+        c2.detail("X")
+    assert c2.calls == 2
