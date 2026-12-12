@@ -31,3 +31,18 @@ CHUNK_OVERLAP = 60
 # 수집 건수 / 검색 개수
 DOC_COUNT = 40
 DEFAULT_TOP_K = 4
+
+# 복지·지원금 찾기 (welfare/)
+WELFARE_DB_PATH = BASE_DIR / "welfare.db"
+WELFARE_RAW_DIR = BASE_DIR / "data" / "raw"
+WELFARE_API_BASE = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations"
+
+
+def data_go_kr_key() -> str:
+    """공공데이터포털 키(Encoding 형태로 저장됨)를 디코딩해서 돌려준다."""
+    from urllib.parse import unquote
+
+    raw = os.environ.get("DATA_GO_KR_KEY", "").strip()
+    if not raw:
+        raise RuntimeError("DATA_GO_KR_KEY 가 .env 에 없습니다.")
+    return unquote(raw)
