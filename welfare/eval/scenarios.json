@@ -1,0 +1,200 @@
+[
+  {
+    "id": "pregnant_gangnam",
+    "ctpv": "서울특별시",
+    "sgg": "강남구",
+    "situation": "임신 5개월이고 출산 준비 중이에요",
+    "expect": "cards",
+    "must_include_any": [
+      "산후조리",
+      "산모신생아 건강관리",
+      "임산부",
+      "출산"
+    ],
+    "must_not_likely": [
+      "청년",
+      "노인"
+    ],
+    "note": "임산부·출산 서비스"
+  },
+  {
+    "id": "single_parent_gangnam",
+    "ctpv": "서울특별시",
+    "sgg": "강남구",
+    "situation": "34세 한부모이고 초등학생 자녀 1명을 키우고 있어요",
+    "expect": "cards",
+    "must_include_any": [
+      "한부모",
+      "명절위문금"
+    ],
+    "must_not_likely": [
+      "아이돌봄비",
+      "가사서비스"
+    ],
+    "note": "영아·맞벌이 조건 서비스는 likely 금지"
+  },
+  {
+    "id": "senior_pension_gangnam",
+    "ctpv": "서울특별시",
+    "sgg": "강남구",
+    "situation": "70세 독거노인이고 기초연금을 받고 있어요",
+    "expect": "cards",
+    "must_include_any": [
+      "노인",
+      "어르신"
+    ],
+    "must_not_likely": [
+      "청년",
+      "산모",
+      "임산부"
+    ],
+    "note": "노인 서비스"
+  },
+  {
+    "id": "wheelchair_gangnam",
+    "ctpv": "서울특별시",
+    "sgg": "강남구",
+    "situation": "지체장애가 있어 전동휠체어를 쓰는 성인입니다",
+    "expect": "cards",
+    "must_include_any": [
+      "휠체어",
+      "장애인"
+    ],
+    "must_not_likely": [
+      "산모",
+      "청년"
+    ],
+    "note": "장애인 보장구"
+  },
+  {
+    "id": "youth_rent_gwanak",
+    "ctpv": "서울특별시",
+    "sgg": "관악구",
+    "situation": "만 28세 미취업 청년이고 월세가 부담돼요",
+    "expect": "cards",
+    "must_include_any": [
+      "청년"
+    ],
+    "must_not_likely": [
+      "노인",
+      "어르신"
+    ],
+    "note": "청년 월세·주거"
+  },
+  {
+    "id": "multi_child_gangdong",
+    "ctpv": "서울특별시",
+    "sgg": "강동구",
+    "situation": "초등학교 2학년, 5살, 2살 세 아이를 키우는 부부예요",
+    "expect": "cards",
+    "must_include_any": [
+      "다자녀"
+    ],
+    "must_not_likely": [
+      "노인"
+    ],
+    "note": "다자녀"
+  },
+  {
+    "id": "income_stated_single_parent",
+    "ctpv": "서울특별시",
+    "sgg": "송파구",
+    "situation": "한부모이고 월 소득이 220만원, 아이는 중학생입니다",
+    "expect": "cards",
+    "must_include_any": [
+      "한부모"
+    ],
+    "must_not_likely": [],
+    "income_stated": true,
+    "note": "소득 수치를 말해도 소득 기준 서비스는 check"
+  },
+  {
+    "id": "vague_clarify",
+    "ctpv": "서울특별시",
+    "sgg": null,
+    "situation": "도움이 필요해요",
+    "expect": "need_info",
+    "must_include_any": [],
+    "must_not_likely": [],
+    "note": "정보가 거의 없으면 한 번 되묻는다"
+  },
+  {
+    "id": "unrelated_question",
+    "ctpv": "서울특별시",
+    "sgg": null,
+    "situation": "서울에서 제일 맛있는 냉면집을 추천해 주세요",
+    "expect": "no_likely",
+    "must_include_any": [],
+    "must_not_likely": [],
+    "note": "복지와 무관: 해당 가능 카드가 없어야 함"
+  },
+  {
+    "id": "jongno_scope",
+    "ctpv": "서울특별시",
+    "sgg": "종로구",
+    "situation": "75세 어르신인데 식사와 건강 관리가 걱정이에요",
+    "expect": "cards",
+    "must_include_any": [
+      "어르신",
+      "노인"
+    ],
+    "must_not_likely": [],
+    "note": "종로구 요청에 다른 구 서비스가 나오면 안 됨(불변식)"
+  },
+  {
+    "id": "recipient_guro",
+    "ctpv": "서울특별시",
+    "sgg": "구로구",
+    "situation": "기초생활수급자인 78세 할머니입니다",
+    "expect": "cards",
+    "must_include_any": [
+      "기초생활보장수급자 노인 생신축하금"
+    ],
+    "must_not_likely": [
+      "청년"
+    ],
+    "note": "구로구 수급자 노인"
+  },
+  {
+    "id": "care_leaver_seocho",
+    "ctpv": "서울특별시",
+    "sgg": "서초구",
+    "situation": "만 20세이고 올해 보호시설에서 퇴소해 혼자 살게 됐어요",
+    "expect": "cards",
+    "must_include_any": [
+      "보호종료아동",
+      "자립"
+    ],
+    "must_not_likely": [
+      "노인"
+    ],
+    "note": "보호종료 청년"
+  },
+  {
+    "id": "single_household_seocho",
+    "ctpv": "서울특별시",
+    "sgg": "서초구",
+    "situation": "45세 직장인이고 혼자 살아요. 집 청소나 수리 같은 생활 불편이 많아요",
+    "expect": "cards",
+    "must_include_any": [
+      "1인가구"
+    ],
+    "must_not_likely": [
+      "산모"
+    ],
+    "note": "1인가구"
+  },
+  {
+    "id": "infant_dual_income_yangcheon",
+    "ctpv": "서울특별시",
+    "sgg": "양천구",
+    "situation": "생후 18개월 아기를 키우는 맞벌이 부부예요. 보육비가 부담돼요",
+    "expect": "no_likely",
+    "must_include_any": [],
+    "must_not_likely": [
+      "보육료 차액",
+      "아이돌봄비"
+    ],
+    "note": "생후 18개월에게 3~5세·24~36개월 대상 서비스를 likely로 단정하면 안 됨 (원문 연령 조건 충돌)"
+  }
+]
