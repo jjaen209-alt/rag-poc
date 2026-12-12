@@ -19,8 +19,8 @@ from welfare.api import QuotaGuardReached, WelfareClient
 
 def _store(conn, svc: dict, embed: Callable[[list[str]], np.ndarray]) -> bool:
     """이미 같은 수정일로 저장돼 있으면 건너뛴다. 새로 저장했으면 True."""
-    row = conn.execute("SELECT updated_ymd, active FROM services WHERE serv_id = ?", (svc["serv_id"],)).fetchone()
-    if row and row["updated_ymd"] == svc["updated_ymd"] and bool(row["active"]) == svc["active"]:
+    row = conn.execute("SELECT updated_ymd, active, sgg FROM services WHERE serv_id = ?", (svc["serv_id"],)).fetchone()
+    if row and row["updated_ymd"] == svc["updated_ymd"] and bool(row["active"]) == svc["active"] and row["sgg"] == svc["sgg"]:
         return False
     db.upsert_service(conn, svc)
     if svc["active"]:
@@ -75,7 +75,7 @@ def ingest(
         else:
             stats["cached"] += 1
         svc["ctpv"] = svc["ctpv"] or item["ctpv"]
-        svc["sgg"] = svc["sgg"] or item["sgg"]
+        svc["sgg"] = parse.normalize_sgg(svc["sgg"] or item["sgg"]) or parse.infer_sgg(svc["ctpv"], svc["dept"])
         svc["links"] = [item["link"]] if item["link"] else []
         svc["active"] = parse.is_active(svc["end_ymd"], today)
         if _store(conn, svc, embed):

@@ -58,6 +58,20 @@ def parse_detail(xml: str) -> dict:
     }
 
 
+def normalize_sgg(sgg: str) -> str:
+    """시군구가 아닌 값("-", 교육청 등)은 빈값(광역)으로 본다."""
+    sgg = (sgg or "").strip()
+    return sgg if len(sgg) >= 2 and sgg[-1] in "구군시" and not sgg.endswith("교육청") else ""
+
+
+def infer_sgg(ctpv: str, dept: str) -> str:
+    """목록의 시군구가 비어 있어도 담당부서가 "시도 OO구 …"이면 그 OO구 서비스로 본다."""
+    parts = dept.split()
+    if len(parts) >= 2 and parts[0] == ctpv and len(parts[1]) >= 2 and parts[1][-1] in "구군시":
+        return parts[1]
+    return ""
+
+
 def is_active(end_ymd: str, today: str) -> bool:
     return not end_ymd or end_ymd == "99991231" or end_ymd >= today
 

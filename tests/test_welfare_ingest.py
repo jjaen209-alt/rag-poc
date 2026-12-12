@@ -95,3 +95,16 @@ def test_quota_guard_class_is_exception():
     c = WelfareClient(KEY, fetch=lambda u, p: "<x/>", cap=0)
     with pytest.raises(QuotaGuardReached):
         c.detail("X")
+
+
+def test_empty_sgg_inferred_from_dept(conn, tmp_path):
+    def fetch(url, params):
+        if url.endswith("LcgvWelfarelist"):
+            return ("<wantedList><totalCount>1</totalCount><servList><servId>W1</servId><servNm>수리사업</servNm>"
+                    "<ctpvNm>서울특별시</ctpvNm></servList></wantedList>")
+        return ("<wantedDtl><servId>W1</servId><servNm>수리사업</servNm><ctpvNm>서울특별시</ctpvNm>"
+                "<bizChrDeptNm>서울특별시 강북구 복지국 어르신·장애인과</bizChrDeptNm><sprtTrgtCn>x</sprtTrgtCn>"
+                "<lastModYmd>20260101</lastModYmd></wantedDtl>")
+
+    run(conn, tmp_path, fetch)
+    assert db.load_services(conn)["W1"]["sgg"] == "강북구"

@@ -70,3 +70,23 @@ def test_xml_with_entities_and_cdata():
 def test_evidence_text_joins_sections():
     svc = {"target": "T", "criteria": "C", "benefit": "B", "apply_method": "A"}
     assert parse.evidence_text(svc) == "T\nC\nB\nA"
+
+
+def test_infer_sgg_from_dept():
+    assert parse.infer_sgg("서울특별시", "서울특별시 강북구 복지국 어르신·장애인과") == "강북구"
+    assert parse.infer_sgg("서울특별시", "서울특별시 복지정책실 복지기획관 복지정책과") == ""
+    assert parse.infer_sgg("서울특별시", "서울특별시 시민건강국 건강지원과") == ""
+    assert parse.infer_sgg("서울특별시", "") == ""
+    assert parse.infer_sgg("경기도", "경기도 수원시 복지국") == "수원시"
+
+
+def test_normalize_sgg_drops_non_district_values():
+    assert parse.normalize_sgg("강남구") == "강남구"
+    assert parse.normalize_sgg("-") == ""
+    assert parse.normalize_sgg("서울특별시교육청") == ""
+    assert parse.normalize_sgg("") == ""
+
+
+def test_two_char_districts_kept():
+    assert parse.normalize_sgg("중구") == "중구"
+    assert parse.infer_sgg("서울특별시", "서울특별시 중구 복지과") == "중구"
