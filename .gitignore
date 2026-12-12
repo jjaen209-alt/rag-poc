@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 .model_cache/
 data/raw/
+.superpowers/
+*.log
