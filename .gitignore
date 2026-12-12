@@ -5,3 +5,13 @@ __pycache__/
 data/raw/
 .superpowers/
 *.log
+
+# 비밀값 — 절대 커밋하지 않는다
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+.vercel/
+.claude/settings.local.json
