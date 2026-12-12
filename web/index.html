@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통일부 보도자료 질의응답</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --text: #1b1b18; --muted: #6b6b63;
+    --line: #e4e4de; --accent: #1f5fbf; --accent-soft: #e8f0fc; --user: #eef0f3; --err: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --surface: #1e1e1c; --text: #ececE8; --muted: #9a9a92;
+      --line: #33332f; --accent: #7aa7ee; --accent-soft: #22304a; --user: #2a2a27; --err: #f2918a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header, main, .composer { width: 100%; max-width: 760px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+  header { padding-top: 24px; padding-bottom: 8px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { margin: 0; color: var(--muted); font-size: 0.9rem; }
+  .stats { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; color: var(--muted); }
+  .stats span { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); }
+  main { flex: 1; overflow-y: auto; padding-top: 12px; padding-bottom: 16px; }
+  .empty { margin-top: 24px; color: var(--muted); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+    border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 0.9rem; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .msg { margin: 18px 0; }
+  .role { font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+  .bubble { white-space: pre-wrap; word-break: break-word; }
+  .msg.user .bubble { background: var(--user); display: inline-block; padding: 8px 14px; border-radius: 14px; }
+  .msg.bot .bubble ul { margin: 6px 0; padding-left: 20px; white-space: normal; }
+  .msg.bot .bubble p { margin: 0 0 8px; }
+  .cite { color: var(--accent); font-size: 0.8em; font-weight: 600; }
+  .steps { margin-bottom: 6px; }
+  .step { font-size: 0.8rem; color: var(--muted); border-left: 2px solid var(--accent); padding: 1px 0 1px 10px; margin: 3px 0; }
+  .err { color: var(--err); }
+  .thinking { color: var(--muted); font-size: 0.9rem; }
+  details.src { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  details.src > summary { cursor: pointer; padding: 8px 12px; font-size: 0.85rem; color: var(--muted); }
+  .card { border-top: 1px solid var(--line); padding: 10px 12px; font-size: 0.88rem; }
+  .card .t { font-weight: 600; }
+  .card .m { color: var(--muted); font-size: 0.78rem; margin: 2px 0 6px; }
+  .card .c { white-space: pre-wrap; word-break: break-word; }
+  .composer { padding-top: 8px; padding-bottom: 20px; }
+  form { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; min-width: 0; padding: 12px 14px; font: inherit; color: var(--text);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  button.send {
+    padding: 0 18px; font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+    border: 0; border-radius: 12px; cursor: pointer;
+  }
+  button.send:disabled { opacity: 0.5; cursor: not-allowed; }
+  .hint { margin: 6px 2px 0; font-size: 0.75rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>통일부 보도자료 질의응답</h1>
+  <p class="sub">Claude 에이전트가 검색 도구를 직접 호출해 보도자료를 찾고, 그 내용만 근거로 답합니다.</p>
+  <div class="stats" id="stats" aria-live="polite"></div>
+</header>
+
+<main id="chat" aria-live="polite">
+  <div class="empty" id="empty">
+    예시 질문을 눌러 보세요.
+    <div class="chips" id="chips"></div>
+  </div>
+</main>
+
+<div class="composer">
+  <form id="form">
+    <input type="text" id="q" maxlength="300" placeholder="보도자료에 대해 질문하세요" autocomplete="off" aria-label="질문 입력">
+    <button class="send" id="send" type="submit">전송</button>
+  </form>
+  <p class="hint">자료에 없는 내용은 "찾지 못했습니다"라고 답합니다. 요청 수에는 제한이 있습니다.</p>
+</div>
+
+<script src="config.js"></script>
+<script>
+const API = (window.APP_CONFIG && window.APP_CONFIG.API_BASE) || "";
+const chat = document.getElementById("chat");
+const form = document.getElementById("form");
+const input = document.getElementById("q");
+const sendBtn = document.getElementById("send");
+const EXAMPLES = [
+  "통일부 장관이 베트남 대사와 무슨 이야기를 나눴어?",
+  "북한 평산 우라늄공장 폐수 점검 결과는?",
+  "남북예술교류 가을음악회는 언제 어디서 열려?",
+];
+
+document.getElementById("chips").append(
+  ...EXAMPLES.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = t;
+    b.addEventListener("click", () => ask(t));
+    return b;
+  })
+);
+
+fetch(API + "/api/info").then((r) => r.json()).then((i) => {
+  const s = document.getElementById("stats");
+  for (const t of [`문서 ${i.docs}건`, `청크 ${i.chunks}개`, i.embed_model, i.llm]) {
+    const e = document.createElement("span"); e.textContent = t; s.append(e);
+  }
+}).catch(() => {
+  const s = document.getElementById("stats");
+  const e = document.createElement("span");
+  e.textContent = "서버에 연결 중... (무료 서버는 첫 응답에 1분쯤 걸릴 수 있어요)";
+  s.append(e);
+});
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// 안전한 최소 렌더러: 텍스트는 textContent 로만 넣는다. '- ' 줄은 목록, [n] 은 강조.
+function renderAnswer(box, text) {
+  box.replaceChildren();
+  let ul = null;
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*[-*•]\s+(.*)$/);
+    const target = m ? (ul ||= box.appendChild(el("ul"))) : box;
+    if (!m) ul = null;
+    const holder = m ? target.appendChild(el("li")) : (line.trim() ? box.appendChild(el("p")) : null);
+    if (!holder) continue;
+    const parts = (m ? m[1] : line).split(/(\[\d+\])/);
+    for (const p of parts) holder.append(/^\[\d+\]$/.test(p) ? el("span", "cite", p) : document.createTextNode(p));
+  }
+}
+
+function sourcesBlock(sources) {
+  const d = el("details", "src");
+  d.append(el("summary", null, `답변에 쓴 근거 ${sources.length}개`));
+  sources.forEach((s) => {
+    const c = el("div", "card");
+    c.append(el("div", "t", `[${s.n}] ${s.title}`));
+    c.append(el("div", "m", `작성일 ${s.wrt_ymd} · 유사도 ${s.score.toFixed(3)}`));
+    c.append(el("div", "c", s.content));
+    d.append(c);
+  });
+  return d;
+}
+
+async function ask(question) {
+  question = question.trim();
+  if (!question || sendBtn.disabled) return;
+  document.getElementById("empty")?.remove();
+  sendBtn.disabled = true; input.value = "";
+
+  const u = el("div", "msg user");
+  u.append(el("div", "role", "질문"), el("div", "bubble", question));
+  const b = el("div", "msg bot");
+  const bubble = el("div", "bubble thinking", "에이전트가 생각하는 중...");
+  const steps = el("div", "steps");
+  b.append(el("div", "role", "에이전트"), steps, bubble);
+  chat.append(u, b);
+  chat.scrollTop = chat.scrollHeight;
+
+  let answer = "";
+  try {
+    const res = await fetch(API + "/api/ask", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.detail || `요청 실패 (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === "step") {
+          const range = ev.date_from || ev.date_to ? ` · ${ev.date_from || ""}~${ev.date_to || ""}` : "";
+          const hits = ev.results.length ? `${ev.results.length}개 청크` : "결과 없음";
+          steps.append(el("div", "step", `검색 "${ev.query}"${range} → ${hits}`));
+        } else if (ev.type === "final") {
+          answer = ev.answer; bubble.className = "bubble"; renderAnswer(bubble, answer);
+          if (ev.citations.length) b.append(sourcesBlock(ev.citations));
+        } else if (ev.type === "error") {
+          throw new Error(ev.message);
+        }
+      }
+      chat.scrollTop = chat.scrollHeight;
+    }
+    if (!answer) { bubble.className = "bubble thinking"; bubble.textContent = "(빈 응답)"; }
+  } catch (e) {
+    bubble.className = "bubble err"; bubble.textContent = e.message || "오류가 발생했습니다.";
+  } finally {
+    sendBtn.disabled = false; input.focus();
+    chat.scrollTop = chat.scrollHeight;
+  }
+}
+
+form.addEventListener("submit", (e) => { e.preventDefault(); ask(input.value); });
+</script>
+</body>
+</html>

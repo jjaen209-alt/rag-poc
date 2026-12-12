@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+fastembed
+anthropic
+python-dotenv
+numpy

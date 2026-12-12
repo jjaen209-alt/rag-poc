@@ -11,6 +11,7 @@ load_dotenv(BASE_DIR / ".env")
 load_dotenv(BASE_DIR.parent / ".env")
 
 DB_PATH = BASE_DIR / "rag.db"
+MODEL_CACHE = BASE_DIR / ".model_cache"  # 서버 배포 시 빌드 단계에서 모델을 여기에 받아 둔다
 
 # 임베딩: torch 없이 ONNX로 도는 가벼운 다국어 모델 (한국어 지원)
 EMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"

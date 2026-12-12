@@ -22,14 +22,29 @@ class Retriever:
         self.matrix = matrix  # (N, dim), 행 단위 정규화됨
         self.embedder = embedder
 
-    def search(self, question: str, top_k: int) -> list[dict]:
+    def search(
+        self,
+        question: str,
+        top_k: int,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> list[dict]:
+        """코사인 유사도 top-k. date_from/date_to(YYYYMMDD)로 작성일 범위를 좁힐 수 있다."""
         if not self.meta:
             return []
         q = np.array(list(self.embedder.embed([question])), dtype=np.float32)[0]
         q /= np.linalg.norm(q)
         scores = self.matrix @ q
+        if date_from or date_to:
+            mask = np.array(
+                [
+                    (not date_from or m["wrt_ymd"] >= date_from) and (not date_to or m["wrt_ymd"] <= date_to)
+                    for m in self.meta
+                ]
+            )
+            scores = np.where(mask, scores, -np.inf)
         top = np.argsort(-scores)[:top_k]
-        return [{**self.meta[i], "score": float(scores[i])} for i in top]
+        return [{**self.meta[i], "score": float(scores[i])} for i in top if np.isfinite(scores[i])]
 
 
 def build_context(hits: list[dict]) -> str:
